@@ -1,21 +1,18 @@
 const pool = require('../config/db');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 
-/* ================= REGISTER ================= */
+/* ================= REGISTER (USER ONLY) ================= */
 exports.registerUser = async (req, res) => {
-  const { name, email, password, role } = req.body;
+  const { name, email, password } = req.body;
 
   try {
-    if (!['USER', 'ADMIN'].includes(role)) {
-      return res.status(400).json({ message: "Invalid role" });
-    }
-
     const hashedPassword = await bcrypt.hash(password, 10);
 
     await pool.query(
       `INSERT INTO users (name, email, password, role)
-       VALUES (?, ?, ?, ?)`,
-      [name, email, hashedPassword, role]
+       VALUES (?, ?, ?, 'USER')`,
+      [name, email, hashedPassword]
     );
 
     res.json({ message: "User registered successfully" });
@@ -29,7 +26,7 @@ exports.registerUser = async (req, res) => {
   }
 };
 
-/* ================= LOGIN ================= */
+/* ================= LOGIN (JWT ISSUED) ================= */
 exports.loginUser = async (req, res) => {
   const { name, password } = req.body;
 
@@ -39,7 +36,7 @@ exports.loginUser = async (req, res) => {
       [name]
     );
 
-    if (users.length === 0) {
+    if (!users.length) {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
@@ -47,33 +44,21 @@ exports.loginUser = async (req, res) => {
     const valid = await bcrypt.compare(password, user.password);
 
     if (!valid) {
-      return res.status(401).json({ message: "Wrong password" });
+      return res.status(401).json({ message: "Wrong credentials" });
     }
+
+    // ✅ JWT creation
+    const token = jwt.sign(
+      { id: user.id, role: user.role },
+      process.env.JWT_SECRET,
+      { expiresIn: "1h" }
+    );
 
     res.json({
       message: "Login successful",
-      role: user.role
+      token,
+      role: user.role,
     });
-
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Server error" });
-  }
-};
-
-/* ================= CHANGE PASSWORD ================= */
-exports.changePassword = async (req, res) => {
-  const { name, newPassword } = req.body;
-
-  try {
-    const hashed = await bcrypt.hash(newPassword, 10);
-
-    await pool.query(
-      `UPDATE users SET password = ? WHERE name = ?`,
-      [hashed, name]
-    );
-
-    res.json({ message: "Password updated" });
 
   } catch (err) {
     console.error(err);
